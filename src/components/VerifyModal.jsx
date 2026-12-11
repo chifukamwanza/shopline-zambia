@@ -1,4 +1,4 @@
-export default function VerifyModal({ pendingUser, generatedCode, verifyInput, setVerifyInput, onConfirm, onBack, loading }){
+export default function VerifyModal({ generatedCode, verifyInput, setVerifyInput, onConfirm, onBack, loading }){
   return (
     <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.6)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:9999,padding:'16px'}}>
       <div style={{background:'#fff',borderRadius:'20px',padding:'20px',width:'100%',maxWidth:'380px',position:'relative'}}>

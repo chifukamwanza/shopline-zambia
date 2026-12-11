@@ -8,7 +8,7 @@ export default function Footer() {
       <div className="footer-container">
         <div className="footer-section">
           <h3>About Shopline</h3>
-          <p>Africa's free marketplace connecting buyers and sellers.</p>
+          <p>Africa&apos;s free marketplace connecting buyers and sellers.</p>
         </div>
         <div className="footer-section">
           <h3>Quick Links</h3>

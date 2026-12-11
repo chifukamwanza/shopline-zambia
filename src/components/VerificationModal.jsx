@@ -1,4 +1,4 @@
-export default function VerificationModal({ target, method, code, setCode, onVerify, onClose, expectedCode, user }) {
+export default function VerificationModal({ target, method, code, setCode, onVerify, onClose, expectedCode }) {
   const methodLabel = method === 'whatsapp' ? 'WhatsApp' : 'Email'
   const isDemo = !expectedCode || Number(expectedCode) < 100000
 

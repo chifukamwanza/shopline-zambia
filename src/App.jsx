@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import bcrypt from 'bcryptjs'
 import ProductCard from './components/ProductCard'
 import AuthModal from './components/AuthModal'
 import ProfileModal from './components/ProfileModal'
@@ -27,7 +28,11 @@ const safeStorage = {
     }
   },
   remove: (key) => {
-    try { localStorage.removeItem(key) } catch {}
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      // Storage is unavailable in this browser context.
+    }
   }
 }
 
@@ -205,14 +210,33 @@ export default function App() {
       }
 
       const account = accounts[existingIndex]
-      if (account.password !== pass) {
+      const passwordMatches = account.passwordHash
+        ? bcrypt.compareSync(pass, account.passwordHash)
+        : account.password === pass
+
+      if (!passwordMatches) {
         alert('Incorrect password.')
         setLoading(false)
         return
       }
 
+      if (account.password && !account.passwordHash) {
+        const passwordHash = bcrypt.hashSync(pass, 10)
+        setAccounts(prev => prev.map(item => item.id === account.id
+          ? { ...item, passwordHash }
+          : item
+        ).map(item => {
+          const sanitized = { ...item }
+          delete sanitized.password
+          return sanitized
+        }))
+      }
+
+      const safeAccount = { ...account }
+      delete safeAccount.password
+      delete safeAccount.passwordHash
       const activeUser = {
-        ...account,
+        ...safeAccount,
         verified: Boolean(account.verified),
         verificationMethod: account.verificationMethod || type,
         verificationTarget: account.verificationTarget || normalizedContact,
@@ -243,7 +267,7 @@ export default function App() {
       name: type === 'email' ? normalizedContact.split('@')[0] : normalizedContact,
       email: type === 'email' ? normalizedContact : '',
       phone: type === 'whatsapp' ? normalizedContact : '',
-      password: pass,
+      passwordHash: bcrypt.hashSync(pass, 10),
       bio: 'New seller on Shopline',
       country: 'Zambia',
       town: 'Chipata',
@@ -433,7 +457,7 @@ export default function App() {
       <div style={{ margin: '10px 12px', background: '#fff', borderRadius: '16px', padding: '14px', textAlign: 'center', border: '1px solid #e5e7eb', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
         <div style={{ fontSize: '16px', fontWeight: '900', color: '#111827' }}>Welcome to Shopline Global 🌍</div>
         <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '4px', lineHeight: '1.4' }}>
-          The World's Open Market — Buy & Sell Anything, Anywhere.<br />
+          The World&apos;s Open Market — Buy &amp; Sell Anything, Anywhere.<br />
           <b>100% Free • Trusted • Instant WhatsApp & Email Verification</b>
         </div>
       </div>

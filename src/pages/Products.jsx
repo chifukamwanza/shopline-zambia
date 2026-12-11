@@ -1,4 +1,4 @@
-export default function ProductCard({ pr, cats, isOwner, onEdit, onDelete }){
+export default function ProductCard({ pr, isOwner, onEdit, onDelete }){
   return (
     <div style={{background:'#fff',borderRadius:'12px',overflow:'hidden',boxShadow:'0 2px 8px rgba(0,0,0,0.08)',position:'relative'}}>
       <img 

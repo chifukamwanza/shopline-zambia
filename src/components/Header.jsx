@@ -1,6 +1,6 @@
 import Logo from './Logo'
 
-export default function Header({ user, search, setSearch, country, setCountry, allCountriesFilter, cat, setCat, cats, setShowSell, setShowProfile, setShowLogin, editCountry, editPic }){
+export default function Header({ user, search, setSearch, country, setCountry, allCountriesFilter, cat, setCat, cats, setShowSell, setShowProfile, setShowLogin, editPic }){
   const picToShow = editPic || (user && user.pic) || ''
   const initial = user && user.name ? user.name.charAt(0).toUpperCase() : 'S'
   return (
