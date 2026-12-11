@@ -25,7 +25,7 @@ export default function ProfileModal({ user, editName, setEditName, editBio, set
         <div style={{ background: user?.verified ? '#ecfdf5' : '#fff7ed', color: '#111827', border: `1px solid ${user?.verified ? '#a7f3d0' : '#fdba74'}`, borderRadius: '10px', padding: '10px 12px', marginBottom: '12px' }}>
           <div style={{ fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em', color: '#475569' }}>Verification</div>
           <div style={{ fontWeight: '800', marginTop: '2px' }}>
-            {user?.verified ? (user.verificationMethod === 'whatsapp' ? 'Verified via WhatsApp' : 'Verified via Email') : 'Pending verification'}
+            {user?.verified ? 'Email confirmed' : 'Email confirmation required'}
           </div>
         </div>
 
@@ -41,7 +41,7 @@ export default function ProfileModal({ user, editName, setEditName, editBio, set
 
         {!user?.verified && (
           <button onClick={onVerify} style={{ width: '100%', padding: '14px', borderRadius: '12px', border: 'none', background: '#f59e0b', color: '#fff', fontWeight: '800', marginBottom: '10px', cursor: 'pointer' }}>
-            Verify account
+            Resend confirmation email
           </button>
         )}
 

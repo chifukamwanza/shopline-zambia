@@ -16,13 +16,13 @@ export default function AuthModal({ contact, setContact, pass, setPass, showPass
         </h3>
 
         <div style={{ fontSize: '12px', color: '#475569', marginBottom: '10px', fontWeight: '700' }}>
-          Use your email or WhatsApp number to verify your account before selling.
+          Sign in with email. Confirm your email before selling; add your WhatsApp number to your profile so buyers can contact you.
         </div>
 
-        <input value={contact} onChange={e => setContact(e.target.value)} placeholder="Email or WhatsApp number" style={{ width: '100%', padding: '14px', borderRadius: '12px', border: '2px solid #000', marginBottom: '12px', boxSizing: 'border-box' }} />
+        <input type="email" autoComplete="email" value={contact} onChange={e => setContact(e.target.value)} placeholder="Email address" style={{ width: '100%', padding: '14px', borderRadius: '12px', border: '2px solid #000', marginBottom: '12px', boxSizing: 'border-box' }} />
 
         <div style={{ position: 'relative', marginBottom: '14px' }}>
-          <input value={pass} onChange={e => setPass(e.target.value)} type={showPass ? 'text' : 'password'} placeholder="Password" style={{ width: '100%', padding: '14px 50px 14px 14px', borderRadius: '12px', border: '2px solid #000', boxSizing: 'border-box' }} />
+          <input autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} value={pass} onChange={e => setPass(e.target.value)} type={showPass ? 'text' : 'password'} placeholder="Password" style={{ width: '100%', padding: '14px 50px 14px 14px', borderRadius: '12px', border: '2px solid #000', boxSizing: 'border-box' }} />
           <button type="button" onClick={() => setShowPass(!showPass)} style={{ position: 'absolute', right: '8px', top: '8px', height: '36px', padding: '0 12px', borderRadius: '8px', border: '1px solid #000', background: '#fff', color: '#000', fontWeight: '700', cursor: 'pointer' }}>
             {showPass ? 'Hide' : 'Show'}
           </button>

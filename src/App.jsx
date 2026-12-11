@@ -1,101 +1,93 @@
 import { useState, useEffect } from 'react'
-import bcrypt from 'bcryptjs'
 import ProductCard from './components/ProductCard'
 import AuthModal from './components/AuthModal'
 import ProfileModal from './components/ProfileModal'
-import VerificationModal from './components/VerificationModal'
+import { supabase } from './lib/supabase'
 
 const CATS = ['All','Phones','Clothes','Shoes','Bags','Beauty','Electronics','Home','Cars','Property','Jobs','Services','Food','Kids','Other']
 const SELL_CATS = ['Phones','Clothes','Shoes','Bags','Beauty','Electronics','Home','Cars','Property','Jobs','Services','Food','Kids','Other']
 const COUNTRIES = ['Zambia','USA','Afghanistan','Albania','Algeria','Angola','Argentina','Australia','Austria','Belgium','Benin','Botswana','Brazil','Burkina Faso','Burundi','Cameroon','Canada','Chad','Chile','China','Colombia','Congo','Croatia','Cyprus','Denmark','Ethiopia','France','Germany','Ghana','Greece','India','Indonesia','Italy','Kenya','Malawi','Mozambique','Namibia','Nigeria','Portugal','South Africa','Spain','Tanzania','Uganda','United Kingdom','Zimbabwe']
 
-const safeStorage = {
-  read: (key, fallback = null) => {
-    try {
-      const value = localStorage.getItem(key)
-      if (value === null) return fallback
-      try { return JSON.parse(value) } catch { return value }
-    } catch {
-      return fallback
-    }
-  },
-  write: (key, value) => {
-    try {
-      localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value))
-      return true
-    } catch {
-      return false
-    }
-  },
-  remove: (key) => {
-    try {
-      localStorage.removeItem(key)
-    } catch {
-      // Storage is unavailable in this browser context.
-    }
-  }
+const DEFAULT_AVATAR = 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=300&q=80'
+
+const mapProfile = (authUser, profile) => ({
+  id: authUser.id,
+  email: authUser.email || '',
+  name: profile?.display_name || authUser.user_metadata?.name || authUser.email?.split('@')[0] || 'Shopline User',
+  bio: profile?.bio || '',
+  country: profile?.country || 'Zambia',
+  town: profile?.town || '',
+  phone: profile?.phone || '',
+  pic: profile?.avatar_url || DEFAULT_AVATAR,
+  verified: Boolean(authUser.email_confirmed_at || authUser.confirmed_at),
+  verificationMethod: 'email',
+  verificationTarget: authUser.email || ''
+})
+
+const mapProduct = (row) => ({
+  id: row.id,
+  owner_id: row.owner_id,
+  owner: row.owner_id,
+  title: row.title,
+  description: row.description || '',
+  price: String(row.price),
+  category: row.category,
+  country: row.country,
+  location: row.location,
+  image: row.image_url || DEFAULT_AVATAR,
+  phone: row.profiles?.phone || '',
+  sellerName: row.profiles?.display_name || 'Shopline seller',
+  verifiedSeller: true
+})
+
+const loadProfile = async (authUser) => {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('display_name, bio, country, town, phone, avatar_url')
+    .eq('id', authUser.id)
+    .maybeSingle()
+  if (error) throw error
+  if (data) return mapProfile(authUser, data)
+
+  const { data: createdProfile, error: createError } = await supabase
+    .from('profiles')
+    .upsert({
+      id: authUser.id,
+      display_name: authUser.user_metadata?.name || authUser.email?.split('@')[0] || 'Shopline User'
+    })
+    .select('display_name, bio, country, town, phone, avatar_url')
+    .single()
+  if (createError) throw createError
+  return mapProfile(authUser, createdProfile)
 }
 
-const normalizePhone = (value = '') => {
-  const digits = String(value).replace(/\D/g, '')
-  if (!digits) return ''
-  if (digits.startsWith('0')) return `260${digits.slice(1)}`
-  if (digits.startsWith('260')) return digits
-  return digits
-}
+const uploadImage = async (image, userId) => {
+  if (!image?.startsWith('data:')) return image || null
 
-const isEmail = (value = '') => /\S+@\S+\.\S+/.test(String(value).trim())
-const getIdentifierType = (value = '') => (isEmail(value) ? 'email' : 'whatsapp')
-const defaultProducts = [
-  {
-    id: 1,
-    title: 'Tekno spark 20',
-    price: '2,800',
-    country: 'Zambia',
-    location: 'Chipata',
-    category: 'Phones',
-    image: 'https://images.unsplash.com/photo-1592899677977-9c10ca588bbd',
-    owner: 'demo@z.com',
-    phone: '260977000111',
-    description: 'Unlocked smartphone in excellent condition.',
-    verifiedSeller: true
-  },
-  {
-    id: 2,
-    title: 'Bluetooth speaker',
-    price: '550',
-    country: 'Zambia',
-    location: 'Lusaka',
-    category: 'Electronics',
-    image: 'https://images.unsplash.com/photo-1608043152269-423dbba4e7e1',
-    owner: 'demo2@gmail.com',
-    phone: '260965222333',
-    description: 'Portable speaker with long battery life.',
-    verifiedSeller: true
-  },
-  {
-    id: 3,
-    title: 'Chitenge dress',
-    price: '420',
-    country: 'Zambia',
-    location: 'Livingstone',
-    category: 'Clothes',
-    image: 'https://images.unsplash.com/photo-1529139574466-a303027c1d8b',
-    owner: 'fashion@shopline.com',
-    phone: '260978111222',
-    description: 'Traditional African print dress in stock.',
-    verifiedSeller: true
+  const blob = await fetch(image).then(response => response.blob())
+  if (blob.size > 3 * 1024 * 1024) throw new Error('Image must be under 3MB.')
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(blob.type)) {
+    throw new Error('Use a JPG, PNG, WebP, or GIF image.')
   }
-]
+
+  const extension = blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg'
+  const path = `${userId}/${crypto.randomUUID()}.${extension}`
+  const { error } = await supabase.storage.from('product-images').upload(path, blob, {
+    contentType: blob.type,
+    upsert: false
+  })
+  if (error) throw error
+  return supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
+}
 
 export default function App() {
-  const [products, setProducts] = useState(() => safeStorage.read('shopline_products', defaultProducts))
-  const [accounts, setAccounts] = useState(() => safeStorage.read('shopline_accounts', []))
-  const [user, setUser] = useState(() => safeStorage.read('shopline_user', null))
+  const [products, setProducts] = useState([])
+  const [user, setUser] = useState(null)
+  const [appReady, setAppReady] = useState(false)
+  const [appError, setAppError] = useState('')
   const [showSell, setShowSell] = useState(false)
   const [showAuth, setShowAuth] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
-  const [showVerification, setShowVerification] = useState(false)
   const [authMode, setAuthMode] = useState('login')
   const [search, setSearch] = useState('')
   const [cat, setCat] = useState('All')
@@ -118,41 +110,69 @@ export default function App() {
   const [editTown, setEditTown] = useState('')
   const [editPhone, setEditPhone] = useState('')
   const [editPic, setEditPic] = useState('')
-  const [verificationTarget, setVerificationTarget] = useState('')
-  const [verificationMethod, setVerificationMethod] = useState('email')
-  const [verificationCode, setVerificationCode] = useState('')
-  const [expectedCode, setExpectedCode] = useState('')
 
   useEffect(() => {
-    safeStorage.write('shopline_products', products)
-  }, [products])
-
-  useEffect(() => {
-    if (user) {
-      safeStorage.write('shopline_user', user)
-    } else {
-      safeStorage.remove('shopline_user')
+    if (!supabase) {
+      setAppError('Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to the deployment environment.')
+      setAppReady(true)
+      return
     }
-  }, [user])
 
-  useEffect(() => {
-    safeStorage.write('shopline_accounts', accounts)
-  }, [accounts])
+    try {
+      localStorage.removeItem('shopline_accounts')
+      localStorage.removeItem('shopline_user')
+      localStorage.removeItem('shopline_verification')
+    } catch {
+      // Browser storage may be disabled.
+    }
 
-  const refreshProfile = (nextUser) => {
-    setUser(nextUser)
-    setAccounts(prev => prev.map(account => account.id === nextUser.id ? { ...account, ...nextUser } : account))
-  }
+    let active = true
+    const fetchProducts = async () => {
+      const { data, error } = await supabase
+        .from('marketplace_products')
+        .select('*, profiles!marketplace_products_owner_id_fkey(display_name, phone)')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      if (active) setProducts((data || []).map(mapProduct))
+    }
 
-  const openVerification = (target, method = 'email') => {
-    const code = String(Math.floor(100000 + Math.random() * 900000))
-    safeStorage.write('shopline_verification', { target, method, code })
-    setVerificationTarget(target || '')
-    setVerificationMethod(method)
-    setExpectedCode(code)
-    setVerificationCode('')
-    setShowVerification(true)
-  }
+    const subscription = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return
+      if (event === 'INITIAL_SESSION') return
+      if (!session?.user) {
+        setUser(null)
+        return
+      }
+
+      window.setTimeout(async () => {
+        try {
+          const nextUser = await loadProfile(session.user)
+          if (active) setUser(nextUser)
+        } catch (error) {
+          if (active) setAppError(error.message)
+        }
+      }, 0)
+    }).data.subscription
+
+    const initialize = async () => {
+      try {
+        const { data, error } = await supabase.auth.getSession()
+        if (error) throw error
+        if (data.session?.user) setUser(await loadProfile(data.session.user))
+        await fetchProducts()
+      } catch (error) {
+        setAppError(error.message)
+      } finally {
+        if (active) setAppReady(true)
+      }
+    }
+    initialize()
+
+    return () => {
+      active = false
+      subscription.unsubscribe()
+    }
+  }, [])
 
   const resetSell = () => {
     setTitle('')
@@ -183,139 +203,93 @@ export default function App() {
     reader.readAsDataURL(file)
   }
 
-  const handleAuth = () => {
-    if (!contact || !pass) {
-      alert('Enter your email or WhatsApp number and password.')
+  const handleAuth = async () => {
+    const email = contact.trim().toLowerCase()
+    if (!email || !pass) {
+      alert('Enter your email address and password.')
+      return
+    }
+    if (!/^\S+@\S+\.\S+$/.test(email)) {
+      alert('Enter a valid email address.')
+      return
+    }
+    if (authMode === 'signup' && pass.length < 8) {
+      alert('Use a password with at least 8 characters.')
       return
     }
 
     setLoading(true)
-
-    const trimmed = contact.trim()
-    const type = getIdentifierType(trimmed)
-    const normalizedContact = type === 'email' ? trimmed.toLowerCase() : normalizePhone(trimmed)
-
-    const existingIndex = accounts.findIndex(account => {
-      if (type === 'email') {
-        return (account.email || '').toLowerCase() === normalizedContact
-      }
-      return (account.phone || '') === normalizedContact
-    })
-
-    if (authMode === 'login') {
-      if (existingIndex === -1) {
-        alert('No account found. Please sign up first.')
-        setLoading(false)
+    try {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      if (authMode === 'login') {
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password: pass })
+        if (error?.code === 'email_not_confirmed') {
+          const { error: resendError } = await supabase.auth.resend({
+            type: 'signup',
+            email,
+            options: { emailRedirectTo: window.location.origin }
+          })
+          if (resendError) throw resendError
+          alert('Your email is not confirmed yet. We sent you a new confirmation link.')
+          return
+        }
+        if (error) throw error
+        if (data.user) setUser(await loadProfile(data.user))
+        setShowAuth(false)
+        setContact('')
+        setPass('')
         return
       }
 
-      const account = accounts[existingIndex]
-      const passwordMatches = account.passwordHash
-        ? bcrypt.compareSync(pass, account.passwordHash)
-        : account.password === pass
-
-      if (!passwordMatches) {
-        alert('Incorrect password.')
-        setLoading(false)
-        return
-      }
-
-      if (account.password && !account.passwordHash) {
-        const passwordHash = bcrypt.hashSync(pass, 10)
-        setAccounts(prev => prev.map(item => item.id === account.id
-          ? { ...item, passwordHash }
-          : item
-        ).map(item => {
-          const sanitized = { ...item }
-          delete sanitized.password
-          return sanitized
-        }))
-      }
-
-      const safeAccount = { ...account }
-      delete safeAccount.password
-      delete safeAccount.passwordHash
-      const activeUser = {
-        ...safeAccount,
-        verified: Boolean(account.verified),
-        verificationMethod: account.verificationMethod || type,
-        verificationTarget: account.verificationTarget || normalizedContact,
-        email: account.email || (type === 'email' ? normalizedContact : ''),
-        phone: account.phone || (type === 'whatsapp' ? normalizedContact : '')
-      }
-
-      setUser(activeUser)
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password: pass,
+        options: {
+          data: { name: email.split('@')[0] },
+          emailRedirectTo: window.location.origin
+        }
+      })
+      if (error) throw error
+      if (data.session?.user) setUser(await loadProfile(data.session.user))
       setShowAuth(false)
       setContact('')
       setPass('')
+      alert(data.session
+        ? 'Account created successfully.'
+        : 'Check your email to confirm your account, then log in.')
+    } catch (error) {
+      alert(error.message || 'Authentication failed.')
+    } finally {
       setLoading(false)
-
-      if (!activeUser.verified) {
-        openVerification(activeUser.verificationTarget || normalizedContact, activeUser.verificationMethod || type)
-      }
-      return
     }
-
-    if (existingIndex !== -1) {
-      alert('An account with this contact already exists. Please log in instead.')
-      setLoading(false)
-      return
-    }
-
-    const newAccount = {
-      id: Date.now(),
-      name: type === 'email' ? normalizedContact.split('@')[0] : normalizedContact,
-      email: type === 'email' ? normalizedContact : '',
-      phone: type === 'whatsapp' ? normalizedContact : '',
-      passwordHash: bcrypt.hashSync(pass, 10),
-      bio: 'New seller on Shopline',
-      country: 'Zambia',
-      town: 'Chipata',
-      pic: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=300&q=80',
-      verified: false,
-      verificationMethod: type,
-      verificationTarget: normalizedContact
-    }
-
-    setAccounts(prev => [newAccount, ...prev])
-    setUser(newAccount)
-    setShowAuth(false)
-    setContact('')
-    setPass('')
-    setLoading(false)
-    openVerification(normalizedContact, type)
   }
 
-  const handleVerificationSubmit = () => {
-    if (!expectedCode || !verificationCode) {
-      alert('Please enter the verification code.')
-      return
+  const resendConfirmation = async () => {
+    if (!user?.email || !supabase) return
+    setLoading(true)
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: user.email,
+        options: { emailRedirectTo: window.location.origin }
+      })
+      if (error) throw error
+      alert('A new confirmation link has been sent to your email.')
+    } catch (error) {
+      alert(error.message || 'Could not resend the confirmation email.')
+    } finally {
+      setLoading(false)
     }
-
-    if (String(verificationCode).trim() !== String(expectedCode).trim()) {
-      alert('Incorrect code. Please check the code again.')
-      return
-    }
-
-    const updatedUser = {
-      ...user,
-      verified: true,
-      verificationMethod,
-      verificationTarget,
-      verifiedAt: new Date().toISOString()
-    }
-
-    setAccounts(prev => prev.map(account => account.id === updatedUser.id ? { ...account, ...updatedUser, verified: true } : account))
-    setUser(updatedUser)
-    setShowVerification(false)
-    setVerificationCode('')
-    setExpectedCode('')
-    alert('Account verified successfully. You can now sell.')
   }
 
-  const handlePost = () => {
+  const handlePost = async () => {
     if (!title || !price) {
       alert('Add a title and price before posting.')
+      return
+    }
+    const numericPrice = Number(price.toString().replace(/[^\d.]/g, ''))
+    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+      alert('Enter a valid price greater than zero.')
       return
     }
 
@@ -325,34 +299,40 @@ export default function App() {
     }
 
     if (!user.verified) {
-      setVerificationTarget(user.verificationTarget || user.email || user.phone || '')
-      setVerificationMethod(user.verificationMethod || 'email')
-      setShowVerification(true)
+      alert('Confirm your email address before posting a listing.')
       return
     }
 
-    const nextProduct = {
-      id: editing ? editing.id : Date.now(),
-      title,
-      description: desc,
-      price: price.toString().replace(/[^\d.]/g, ''),
-      category: sellCat,
-      country: country || 'Zambia',
-      location: town || 'Chipata',
-      image: imgPreview || image || 'https://images.unsplash.com/photo-1524758631624-e2822e304c36',
-      owner: user.email || user.phone || 'seller@shopline.app',
-      phone: user.phone || '260977000000',
-      verifiedSeller: true,
-      sellerName: user.name || 'Verified seller'
+    setLoading(true)
+    try {
+      const imageUrl = await uploadImage(imgPreview || image, user.id)
+      const product = {
+        owner_id: user.id,
+        title: title.trim(),
+        description: desc.trim(),
+        price: numericPrice,
+        category: sellCat,
+        country: country || 'Zambia',
+        location: town || 'Chipata',
+        image_url: imageUrl
+      }
+      const request = editing
+        ? supabase.from('marketplace_products').update(product).eq('id', editing.id)
+        : supabase.from('marketplace_products').insert(product)
+      const { data, error } = await request
+        .select('*, profiles!marketplace_products_owner_id_fkey(display_name, phone)')
+        .single()
+      if (error) throw error
+      const savedProduct = mapProduct(data)
+      setProducts(prev => editing
+        ? prev.map(item => item.id === savedProduct.id ? savedProduct : item)
+        : [savedProduct, ...prev])
+      resetSell()
+    } catch (error) {
+      alert(error.message || 'Could not save this listing.')
+    } finally {
+      setLoading(false)
     }
-
-    if (editing) {
-      setProducts(prev => prev.map(product => product.id === editing.id ? { ...product, ...nextProduct } : product))
-    } else {
-      setProducts(prev => [nextProduct, ...prev])
-    }
-
-    resetSell()
   }
 
   const onEdit = (product) => {
@@ -368,8 +348,13 @@ export default function App() {
     setShowSell(true)
   }
 
-  const onDelete = (product) => {
+  const onDelete = async (product) => {
     if (!window.confirm(`Delete ${product.title}?`)) return
+    const { error } = await supabase.from('marketplace_products').delete().eq('id', product.id)
+    if (error) {
+      alert(error.message || 'Could not delete this listing.')
+      return
+    }
     setProducts(prev => prev.filter(item => item.id !== product.id))
   }
 
@@ -388,26 +373,44 @@ export default function App() {
     setShowProfile(true)
   }
 
-  const saveProfile = () => {
+  const saveProfile = async () => {
     if (!user) return
-
-    const nextUser = {
-      ...user,
-      name: editName || user.name || 'Shopline User',
-      bio: editBio || '',
-      country: editCountry || 'Zambia',
-      town: editTown || '',
-      phone: editPhone || user.phone || '',
-      pic: editPic || user.pic || 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=300&q=80'
+    setLoading(true)
+    try {
+      const avatarUrl = await uploadImage(editPic, user.id)
+      const { data, error } = await supabase.from('profiles').update({
+        display_name: editName.trim() || user.name,
+        bio: editBio,
+        country: editCountry || 'Zambia',
+        town: editTown,
+        phone: editPhone,
+        avatar_url: avatarUrl
+      }).eq('id', user.id).select().single()
+      if (error) throw error
+      setUser({
+        ...user,
+        name: data.display_name,
+        bio: data.bio,
+        country: data.country,
+        town: data.town,
+        phone: data.phone,
+        pic: data.avatar_url || DEFAULT_AVATAR
+      })
+      setShowProfile(false)
+    } catch (error) {
+      alert(error.message || 'Could not save your profile.')
+    } finally {
+      setLoading(false)
     }
-
-    refreshProfile(nextUser)
-    setShowProfile(false)
   }
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (!window.confirm('Log out?')) return
-    setUser(null)
+    const { error } = await supabase.auth.signOut()
+    if (error) {
+      alert(error.message || 'Could not log out.')
+      return
+    }
     setShowProfile(false)
   }
 
@@ -419,8 +422,19 @@ export default function App() {
   })
 
   const verificationLabel = user?.verified
-    ? (user.verificationMethod === 'whatsapp' ? 'Verified via WhatsApp' : 'Verified via Email')
-    : 'Account not verified yet'
+    ? 'Email confirmed'
+    : 'Confirm your email to sell'
+
+  if (!appReady) {
+    return <div style={{ padding: '40px', textAlign: 'center' }}>Loading Shopline...</div>
+  }
+
+  if (!supabase) {
+    return <div style={{ maxWidth: '600px', margin: '80px auto', padding: '24px', fontFamily: 'system-ui' }}>
+      <h1>Shopline needs configuration</h1>
+      <p>{appError}</p>
+    </div>
+  }
 
   return (
     <div style={{ minHeight: '100vh', background: '#f0f9f0', fontFamily: 'system-ui' }}>
@@ -437,12 +451,12 @@ export default function App() {
           <button onClick={() => {
             if (!user) { setShowAuth(true); return }
             if (!user.verified) {
-              openVerification(user.verificationTarget || user.email || user.phone || '', user.verificationMethod || 'email')
+              resendConfirmation()
               return
             }
             setShowSell(true)
           }} style={{ background: '#16a34a', color: '#fff', border: 'none', borderRadius: '20px', padding: '7px 14px', fontWeight: '800', fontSize: '13px', cursor: 'pointer' }}>
-            {user ? (user.verified ? 'Sell Now' : 'Verify to Sell') : 'Join to Sell'}
+            {user ? (user.verified ? 'Sell Now' : 'Confirm email') : 'Join to Sell'}
           </button>
           {user ? (
             <img onClick={openProfile} src={user.pic || 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=100&q=80'} alt="profile" style={{ width: '34px', height: '34px', borderRadius: '50%', border: user.verified ? '2px solid #16a34a' : '2px solid #f59e0b', objectFit: 'cover', cursor: 'pointer' }} />
@@ -458,9 +472,15 @@ export default function App() {
         <div style={{ fontSize: '16px', fontWeight: '900', color: '#111827' }}>Welcome to Shopline Global 🌍</div>
         <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '4px', lineHeight: '1.4' }}>
           The World&apos;s Open Market — Buy &amp; Sell Anything, Anywhere.<br />
-          <b>100% Free • Trusted • Instant WhatsApp & Email Verification</b>
+          <b>100% Free • Trusted • Email-confirmed sellers</b>
         </div>
       </div>
+
+      {appError && (
+        <div role="alert" style={{ margin: '0 12px 10px', padding: '12px', borderRadius: '10px', background: '#fef2f2', color: '#991b1b' }}>
+          {appError}
+        </div>
+      )}
 
       {user && (
         <div style={{ margin: '0 12px 10px', background: user.verified ? '#ecfdf5' : '#fff7ed', border: `1px solid ${user.verified ? '#a7f3d0' : '#fdba74'}`, borderRadius: '12px', padding: '10px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
@@ -469,8 +489,8 @@ export default function App() {
             <div style={{ fontSize: '15px', fontWeight: '800', color: '#111827' }}>{verificationLabel}</div>
           </div>
           {!user.verified && (
-            <button onClick={() => openVerification(user.verificationTarget || user.email || user.phone || '', user.verificationMethod || 'email')} style={{ background: '#f59e0b', color: '#fff', border: 'none', borderRadius: '10px', padding: '8px 12px', fontWeight: '800', cursor: 'pointer' }}>
-              Verify now
+            <button onClick={resendConfirmation} disabled={loading} style={{ background: '#f59e0b', color: '#fff', border: 'none', borderRadius: '10px', padding: '8px 12px', fontWeight: '800', cursor: 'pointer' }}>
+              Resend email
             </button>
           )}
         </div>
@@ -495,6 +515,9 @@ export default function App() {
           <ProductCard key={product.id} pr={product} user={user} onEdit={onEdit} onDelete={onDelete} />
         ))}
       </div>
+      {filtered.length === 0 && !appError && (
+        <p style={{ padding: '8px 16px', textAlign: 'center', color: '#475569' }}>No listings match your search yet.</p>
+      )}
 
       {showSell && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
@@ -524,8 +547,8 @@ export default function App() {
                 <input type="file" accept="image/*" onChange={handleImageUpload} style={{ display: 'none' }} />
               </label>
             </div>
-            <button onClick={handlePost} style={{ width: '100%', padding: '14px', borderRadius: '14px', border: 'none', background: '#16a34a', color: '#fff', fontWeight: '900', fontSize: '16px', cursor: 'pointer' }}>
-              {editing ? 'Update Product' : 'Post Product'}
+            <button onClick={handlePost} disabled={loading} style={{ width: '100%', padding: '14px', borderRadius: '14px', border: 'none', background: '#16a34a', color: '#fff', fontWeight: '900', fontSize: '16px', cursor: 'pointer', opacity: loading ? 0.7 : 1 }}>
+              {loading ? 'Saving...' : editing ? 'Update Product' : 'Post Product'}
             </button>
           </div>
         </div>
@@ -566,21 +589,8 @@ export default function App() {
           onSave={saveProfile}
           onClose={() => setShowProfile(false)}
           onLogout={handleLogout}
-          onVerify={() => openVerification(user?.verificationTarget || user?.email || user?.phone || '', user?.verificationMethod || 'email')}
+          onVerify={resendConfirmation}
           loading={loading}
-        />
-      )}
-
-      {showVerification && (
-        <VerificationModal
-          target={verificationTarget}
-          method={verificationMethod}
-          code={verificationCode}
-          setCode={setVerificationCode}
-          onVerify={handleVerificationSubmit}
-          onClose={() => setShowVerification(false)}
-          expectedCode={expectedCode}
-          user={user}
         />
       )}
     </div>
